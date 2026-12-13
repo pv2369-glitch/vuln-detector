@@ -1,0 +1,375 @@
+{
+ "semgrepVersion": "1.188.0",
+ "original": [
+  {
+   "findingId": "00000",
+   "ruleId": "python.flask.security.injection.tainted-sql-string.tainted-sql-string",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 25,
+   "endLine": 25,
+   "title": "Tainted sql string",
+   "message": "Detected user input used to manually construct a SQL string. This is usually bad practice because manual construction could accidentally result in a SQL injection. An attacker could use a SQL injection to steal or modify contents of the database. Instead, use a parameterized query which is available by default in most database engines. Alternatively, consider using an object-relational mapper (ORM) such as SQLAlchemy which will protect your queries.",
+   "cwe": [
+    "CWE-704: Incorrect Type Conversion or Cast"
+   ],
+   "snippet": "def get_user():\n    name = request.args.get(\"name\", \"\")\n    cur = db().cursor()\n    cur.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")      # SQL injection\n    return {\"rows\": cur.fetchall()}\n\n",
+   "snippetStart": 22,
+   "fingerprint": "2df3518e369261970cd94f5b5237cae0"
+  },
+  {
+   "findingId": "00001",
+   "ruleId": "python.flask.security.injection.subprocess-injection.subprocess-injection",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 32,
+   "endLine": 32,
+   "title": "Subprocess injection",
+   "message": "Detected user input entering a `subprocess` call unsafely. This could result in a command injection vulnerability. An attacker could use this vulnerability to execute arbitrary commands on the host, which allows them to download malware, scan sensitive data, or run any command they wish on the server. Do not let users choose the command to run. In general, prefer to use Python API versions of system commands. If you must use subprocess, use a dictionary to allowlist a set of commands.",
+   "cwe": [
+    "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+   ],
+   "snippet": "@app.route(\"/ping\")\ndef ping():\n    host = request.args.get(\"host\", \"127.0.0.1\")\n    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)      # command injection\n    return out\n\n",
+   "snippetStart": 29,
+   "fingerprint": "09a54d13c86043a9ac443fc7bf7265f5"
+  },
+  {
+   "findingId": "00002",
+   "ruleId": "python.lang.security.dangerous-subprocess-use.dangerous-subprocess-use",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 32,
+   "endLine": 32,
+   "title": "Dangerous subprocess use",
+   "message": "Detected subprocess function 'check_output' with user controlled data. A malicious actor could leverage this to perform command injection. You may consider using 'shlex.escape()'.",
+   "cwe": [
+    "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+   ],
+   "snippet": "@app.route(\"/ping\")\ndef ping():\n    host = request.args.get(\"host\", \"127.0.0.1\")\n    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)      # command injection\n    return out\n\n",
+   "snippetStart": 29,
+   "fingerprint": "1ce9d2620420668e27d3b824d7356dce"
+  },
+  {
+   "findingId": "00003",
+   "ruleId": "python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 32,
+   "endLine": 32,
+   "title": "Subprocess shell true",
+   "message": "Found 'subprocess' function 'check_output' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.",
+   "cwe": [
+    "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+   ],
+   "snippet": "@app.route(\"/ping\")\ndef ping():\n    host = request.args.get(\"host\", \"127.0.0.1\")\n    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)      # command injection\n    return out\n\n",
+   "snippetStart": 29,
+   "fingerprint": "e7d97f87cce6911b354b3ff4cfcfc557"
+  },
+  {
+   "findingId": "00004",
+   "ruleId": "python.lang.security.deserialization.avoid-pyyaml-load.avoid-pyyaml-load",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 43,
+   "endLine": 43,
+   "title": "Avoid pyyaml load",
+   "message": "Detected a possible YAML deserialization vulnerability. `yaml.unsafe_load`, `yaml.Loader`, `yaml.CLoader`, and `yaml.UnsafeLoader` are all known to be unsafe methods of deserializing YAML. An attacker with control over the YAML input could create special YAML input that allows the attacker to run arbitrary Python code. This would allow the attacker to steal files, download and install malware, or otherwise take over the machine. Use `yaml.safe_load` or `yaml.SafeLoader` instead.",
+   "cwe": [
+    "CWE-502: Deserialization of Untrusted Data"
+   ],
+   "snippet": "\n@app.route(\"/config\", methods=[\"POST\"])\ndef config():\n    return {\"cfg\": yaml.load(request.data, Loader=yaml.Loader)}        # unsafe YAML load\n\n\n@app.route(\"/calc\")",
+   "snippetStart": 40,
+   "fingerprint": "18ade9a924a6031ac8f71f4603c5cc4b"
+  },
+  {
+   "findingId": "00005",
+   "ruleId": "python.flask.security.injection.user-eval.eval-injection",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 48,
+   "endLine": 48,
+   "title": "Eval injection",
+   "message": "Detected user data flowing into eval. This is code injection and should be avoided.",
+   "cwe": [
+    "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"
+   ],
+   "snippet": "\n@app.route(\"/calc\")\ndef calc():\n    return {\"result\": eval(request.args.get(\"expr\", \"1+1\"))}           # code injection\n\n\n@app.route(\"/fetch\")",
+   "snippetStart": 45,
+   "fingerprint": "035dc56cb1304399c4f31e8083060429"
+  },
+  {
+   "findingId": "00006",
+   "ruleId": "python.django.security.injection.ssrf.ssrf-injection-requests.ssrf-injection-requests",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 53,
+   "endLine": 53,
+   "title": "Ssrf injection requests",
+   "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request. See https://owasp.org/www-community/attacks/Server_Side_Request_Forgery to learn more about SSRF vulnerabilities.",
+   "cwe": [
+    "CWE-918: Server-Side Request Forgery (SSRF)"
+   ],
+   "snippet": "\n@app.route(\"/fetch\")\ndef fetch():\n    return requests.get(request.args[\"url\"], verify=False).text        # SSRF + TLS verification off\n\n\ndef hash_password(pw):",
+   "snippetStart": 50,
+   "fingerprint": "989396e9a8a5cec94db22995b7c77480"
+  },
+  {
+   "findingId": "00007",
+   "ruleId": "python.flask.security.injection.ssrf-requests.ssrf-requests",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 53,
+   "endLine": 53,
+   "title": "Ssrf requests",
+   "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request.",
+   "cwe": [
+    "CWE-918: Server-Side Request Forgery (SSRF)"
+   ],
+   "snippet": "\n@app.route(\"/fetch\")\ndef fetch():\n    return requests.get(request.args[\"url\"], verify=False).text        # SSRF + TLS verification off\n\n\ndef hash_password(pw):",
+   "snippetStart": 50,
+   "fingerprint": "80d9ebc1059ae88fe8e1f4e36766f288"
+  },
+  {
+   "findingId": "00008",
+   "ruleId": "python.django.security.injection.code.user-eval.user-eval",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 48,
+   "endLine": 48,
+   "title": "User eval",
+   "message": "Found user data in a call to 'eval'. This is extremely dangerous because it can enable an attacker to execute arbitrary remote code on the system. Instead, refactor your code to not use 'eval' and instead use a safe library for the specific functionality you need.",
+   "cwe": [
+    "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"
+   ],
+   "snippet": "\n@app.route(\"/calc\")\ndef calc():\n    return {\"result\": eval(request.args.get(\"expr\", \"1+1\"))}           # code injection\n\n\n@app.route(\"/fetch\")",
+   "snippetStart": 45,
+   "fingerprint": "0cf3445722aab0adc1a4e118147d3615"
+  },
+  {
+   "findingId": "00009",
+   "ruleId": "python.lang.security.insecure-hash-algorithms-md5.insecure-hash-algorithm-md5",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 57,
+   "endLine": 57,
+   "title": "Insecure hash algorithm md5",
+   "message": "Detected MD5 hash algorithm which is considered insecure. MD5 is not collision resistant and is therefore not suitable as a cryptographic signature. Use SHA256 or SHA3 instead.",
+   "cwe": [
+    "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+   ],
+   "snippet": "\n\ndef hash_password(pw):\n    return hashlib.md5(pw.encode()).hexdigest()                        # weak hash\n\n\ndef read_file(name):",
+   "snippetStart": 54,
+   "fingerprint": "5748fd96e37aadaaf046785074f41760"
+  },
+  {
+   "findingId": "00010",
+   "ruleId": "python.flask.security.audit.app-run-param-config.avoid_app_run_with_bad_host",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 65,
+   "endLine": 65,
+   "title": "Avoid app run with bad host",
+   "message": "Running flask app with host 0.0.0.0 could expose the server publicly.",
+   "cwe": [
+    "CWE-668: Exposure of Resource to Wrong Sphere"
+   ],
+   "snippet": "\n\nif __name__ == \"__main__\":\n    app.run(host=\"0.0.0.0\", debug=True)                                 # debug mode on",
+   "snippetStart": 62,
+   "fingerprint": "f315a53ff2835def86f67d3835a2ca4a"
+  },
+  {
+   "findingId": "00011",
+   "ruleId": "python.flask.security.audit.debug-enabled.debug-enabled",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 65,
+   "endLine": 65,
+   "title": "Debug enabled",
+   "message": "Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.",
+   "cwe": [
+    "CWE-489: Active Debug Code"
+   ],
+   "snippet": "\n\nif __name__ == \"__main__\":\n    app.run(host=\"0.0.0.0\", debug=True)                                 # debug mode on",
+   "snippetStart": 62,
+   "fingerprint": "7ad48fefdfc9d9e2d41c69adeb10b30d"
+  }
+ ],
+ "yamlFixed": [
+  {
+   "findingId": "00000",
+   "ruleId": "python.flask.security.injection.tainted-sql-string.tainted-sql-string",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 25,
+   "endLine": 25,
+   "title": "Tainted sql string",
+   "message": "Detected user input used to manually construct a SQL string. This is usually bad practice because manual construction could accidentally result in a SQL injection. An attacker could use a SQL injection to steal or modify contents of the database. Instead, use a parameterized query which is available by default in most database engines. Alternatively, consider using an object-relational mapper (ORM) such as SQLAlchemy which will protect your queries.",
+   "cwe": [
+    "CWE-704: Incorrect Type Conversion or Cast"
+   ],
+   "snippet": "def get_user():\n    name = request.args.get(\"name\", \"\")\n    cur = db().cursor()\n    cur.execute(\"SELECT * FROM users WHERE name = '\" + name + \"'\")      # SQL injection\n    return {\"rows\": cur.fetchall()}\n\n",
+   "snippetStart": 22,
+   "fingerprint": "2df3518e369261970cd94f5b5237cae0"
+  },
+  {
+   "findingId": "00001",
+   "ruleId": "python.flask.security.injection.subprocess-injection.subprocess-injection",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 32,
+   "endLine": 32,
+   "title": "Subprocess injection",
+   "message": "Detected user input entering a `subprocess` call unsafely. This could result in a command injection vulnerability. An attacker could use this vulnerability to execute arbitrary commands on the host, which allows them to download malware, scan sensitive data, or run any command they wish on the server. Do not let users choose the command to run. In general, prefer to use Python API versions of system commands. If you must use subprocess, use a dictionary to allowlist a set of commands.",
+   "cwe": [
+    "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+   ],
+   "snippet": "@app.route(\"/ping\")\ndef ping():\n    host = request.args.get(\"host\", \"127.0.0.1\")\n    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)      # command injection\n    return out\n\n",
+   "snippetStart": 29,
+   "fingerprint": "09a54d13c86043a9ac443fc7bf7265f5"
+  },
+  {
+   "findingId": "00002",
+   "ruleId": "python.lang.security.dangerous-subprocess-use.dangerous-subprocess-use",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 32,
+   "endLine": 32,
+   "title": "Dangerous subprocess use",
+   "message": "Detected subprocess function 'check_output' with user controlled data. A malicious actor could leverage this to perform command injection. You may consider using 'shlex.escape()'.",
+   "cwe": [
+    "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+   ],
+   "snippet": "@app.route(\"/ping\")\ndef ping():\n    host = request.args.get(\"host\", \"127.0.0.1\")\n    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)      # command injection\n    return out\n\n",
+   "snippetStart": 29,
+   "fingerprint": "1ce9d2620420668e27d3b824d7356dce"
+  },
+  {
+   "findingId": "00003",
+   "ruleId": "python.lang.security.audit.subprocess-shell-true.subprocess-shell-true",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 32,
+   "endLine": 32,
+   "title": "Subprocess shell true",
+   "message": "Found 'subprocess' function 'check_output' with 'shell=True'. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use 'shell=False' instead.",
+   "cwe": [
+    "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+   ],
+   "snippet": "@app.route(\"/ping\")\ndef ping():\n    host = request.args.get(\"host\", \"127.0.0.1\")\n    out = subprocess.check_output(\"ping -c 1 \" + host, shell=True)      # command injection\n    return out\n\n",
+   "snippetStart": 29,
+   "fingerprint": "e7d97f87cce6911b354b3ff4cfcfc557"
+  },
+  {
+   "findingId": "00004",
+   "ruleId": "python.flask.security.injection.user-eval.eval-injection",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 48,
+   "endLine": 48,
+   "title": "Eval injection",
+   "message": "Detected user data flowing into eval. This is code injection and should be avoided.",
+   "cwe": [
+    "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"
+   ],
+   "snippet": "\n@app.route(\"/calc\")\ndef calc():\n    return {\"result\": eval(request.args.get(\"expr\", \"1+1\"))}           # code injection\n\n\n@app.route(\"/fetch\")",
+   "snippetStart": 45,
+   "fingerprint": "035dc56cb1304399c4f31e8083060429"
+  },
+  {
+   "findingId": "00005",
+   "ruleId": "python.django.security.injection.ssrf.ssrf-injection-requests.ssrf-injection-requests",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 53,
+   "endLine": 53,
+   "title": "Ssrf injection requests",
+   "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request. See https://owasp.org/www-community/attacks/Server_Side_Request_Forgery to learn more about SSRF vulnerabilities.",
+   "cwe": [
+    "CWE-918: Server-Side Request Forgery (SSRF)"
+   ],
+   "snippet": "\n@app.route(\"/fetch\")\ndef fetch():\n    return requests.get(request.args[\"url\"], verify=False).text        # SSRF + TLS verification off\n\n\ndef hash_password(pw):",
+   "snippetStart": 50,
+   "fingerprint": "989396e9a8a5cec94db22995b7c77480"
+  },
+  {
+   "findingId": "00006",
+   "ruleId": "python.flask.security.injection.ssrf-requests.ssrf-requests",
+   "severity": "HIGH",
+   "path": "app.py",
+   "startLine": 53,
+   "endLine": 53,
+   "title": "Ssrf requests",
+   "message": "Data from request object is passed to a new server-side request. This could lead to a server-side request forgery (SSRF). To mitigate, ensure that schemes and hosts are validated against an allowlist, do not forward the response to the user, and ensure proper authentication and transport-layer security in the proxied request.",
+   "cwe": [
+    "CWE-918: Server-Side Request Forgery (SSRF)"
+   ],
+   "snippet": "\n@app.route(\"/fetch\")\ndef fetch():\n    return requests.get(request.args[\"url\"], verify=False).text        # SSRF + TLS verification off\n\n\ndef hash_password(pw):",
+   "snippetStart": 50,
+   "fingerprint": "80d9ebc1059ae88fe8e1f4e36766f288"
+  },
+  {
+   "findingId": "00007",
+   "ruleId": "python.django.security.injection.code.user-eval.user-eval",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 48,
+   "endLine": 48,
+   "title": "User eval",
+   "message": "Found user data in a call to 'eval'. This is extremely dangerous because it can enable an attacker to execute arbitrary remote code on the system. Instead, refactor your code to not use 'eval' and instead use a safe library for the specific functionality you need.",
+   "cwe": [
+    "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"
+   ],
+   "snippet": "\n@app.route(\"/calc\")\ndef calc():\n    return {\"result\": eval(request.args.get(\"expr\", \"1+1\"))}           # code injection\n\n\n@app.route(\"/fetch\")",
+   "snippetStart": 45,
+   "fingerprint": "0cf3445722aab0adc1a4e118147d3615"
+  },
+  {
+   "findingId": "00008",
+   "ruleId": "python.lang.security.insecure-hash-algorithms-md5.insecure-hash-algorithm-md5",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 57,
+   "endLine": 57,
+   "title": "Insecure hash algorithm md5",
+   "message": "Detected MD5 hash algorithm which is considered insecure. MD5 is not collision resistant and is therefore not suitable as a cryptographic signature. Use SHA256 or SHA3 instead.",
+   "cwe": [
+    "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+   ],
+   "snippet": "\n\ndef hash_password(pw):\n    return hashlib.md5(pw.encode()).hexdigest()                        # weak hash\n\n\ndef read_file(name):",
+   "snippetStart": 54,
+   "fingerprint": "5748fd96e37aadaaf046785074f41760"
+  },
+  {
+   "findingId": "00009",
+   "ruleId": "python.flask.security.audit.app-run-param-config.avoid_app_run_with_bad_host",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 65,
+   "endLine": 65,
+   "title": "Avoid app run with bad host",
+   "message": "Running flask app with host 0.0.0.0 could expose the server publicly.",
+   "cwe": [
+    "CWE-668: Exposure of Resource to Wrong Sphere"
+   ],
+   "snippet": "\n\nif __name__ == \"__main__\":\n    app.run(host=\"0.0.0.0\", debug=True)                                 # debug mode on",
+   "snippetStart": 62,
+   "fingerprint": "f315a53ff2835def86f67d3835a2ca4a"
+  },
+  {
+   "findingId": "00010",
+   "ruleId": "python.flask.security.audit.debug-enabled.debug-enabled",
+   "severity": "MEDIUM",
+   "path": "app.py",
+   "startLine": 65,
+   "endLine": 65,
+   "title": "Debug enabled",
+   "message": "Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting 'debug' using system environment variables.",
+   "cwe": [
+    "CWE-489: Active Debug Code"
+   ],
+   "snippet": "\n\nif __name__ == \"__main__\":\n    app.run(host=\"0.0.0.0\", debug=True)                                 # debug mode on",
+   "snippetStart": 62,
+   "fingerprint": "7ad48fefdfc9d9e2d41c69adeb10b30d"
+  }
+ ]
+}
