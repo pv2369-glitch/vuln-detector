@@ -1,0 +1,741 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Vulnerability scan API",
+  "Parameters": {
+    "Prefix": {
+      "Type": "String",
+      "Default": "vulnscan-ec",
+      "AllowedPattern": "vulnscan(-[a-z0-9]+)?"
+    },
+    "ScanTableName": {
+      "Type": "String"
+    },
+    "RepoIndexName": {
+      "Type": "String",
+      "Default": "RepoCreatedIndex"
+    },
+    "ScanQueueUrl": {
+      "Type": "String"
+    },
+    "ScanQueueArn": {
+      "Type": "String"
+    },
+    "ReportBucketName": {
+      "Type": "String"
+    },
+    "ArtifactBucket": {
+      "Type": "String"
+    },
+    "ArtifactKey": {
+      "Type": "String"
+    },
+    "AllowedOrigin": {
+      "Type": "String",
+      "AllowedPattern": "https?://[A-Za-z0-9.:-]+"
+    },
+    "PipelineVersion": {
+      "Type": "String",
+      "Default": "v1"
+    }
+  },
+  "Resources": {
+    "RestApi": {
+      "Type": "AWS::ApiGateway::RestApi",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "${Prefix}-api"
+        },
+        "EndpointConfiguration": {
+          "Types": [
+            "REGIONAL"
+          ]
+        }
+      }
+    },
+    "Scans": {
+      "Type": "AWS::ApiGateway::Resource",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ParentId": {
+          "Fn::GetAtt": [
+            "RestApi",
+            "RootResourceId"
+          ]
+        },
+        "PathPart": "scans"
+      }
+    },
+    "Scan": {
+      "Type": "AWS::ApiGateway::Resource",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ParentId": {
+          "Ref": "Scans"
+        },
+        "PathPart": "{id}"
+      }
+    },
+    "SubmitLog": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Prefix}-submit"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "SubmitRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "scan-access",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${Prefix}-submit:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:GetItem"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ScanTableName}"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:Query"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ScanTableName}/index/${RepoIndexName}"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "sqs:SendMessage"
+                  ],
+                  "Resource": {
+                    "Ref": "ScanQueueArn"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "SubmitFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${Prefix}-submit"
+        },
+        "Runtime": "python3.12",
+        "Role": {
+          "Fn::GetAtt": [
+            "SubmitRole",
+            "Arn"
+          ]
+        },
+        "Handler": "api.handler.submit",
+        "Code": {
+          "S3Bucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "S3Key": {
+            "Ref": "ArtifactKey"
+          }
+        },
+        "Timeout": 20,
+        "MemorySize": 128,
+        "ReservedConcurrentExecutions": 5,
+        "Environment": {
+          "Variables": {
+            "SCAN_TABLE": {
+              "Ref": "ScanTableName"
+            },
+            "REPO_INDEX": {
+              "Ref": "RepoIndexName"
+            },
+            "ALLOWED_ORIGIN": {
+              "Ref": "AllowedOrigin"
+            },
+            "PIPELINE_VERSION": {
+              "Ref": "PipelineVersion"
+            },
+            "QUEUE_URL": {
+              "Ref": "ScanQueueUrl"
+            }
+          }
+        }
+      },
+      "DependsOn": [
+        "SubmitLog"
+      ]
+    },
+    "SubmitMethod": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "Scans"
+        },
+        "HttpMethod": "POST",
+        "AuthorizationType": "NONE",
+        "ApiKeyRequired": true,
+        "Integration": {
+          "Type": "AWS_PROXY",
+          "IntegrationHttpMethod": "POST",
+          "Uri": {
+            "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${SubmitFunction.Arn}/invocations"
+          }
+        }
+      }
+    },
+    "SubmitPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "SubmitFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/POST/scans"
+        }
+      }
+    },
+    "GetLog": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Prefix}-get"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "GetRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "scan-access",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${Prefix}-get:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ScanTableName}"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::${ReportBucketName}/reports/*"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "GetFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${Prefix}-get"
+        },
+        "Runtime": "python3.12",
+        "Role": {
+          "Fn::GetAtt": [
+            "GetRole",
+            "Arn"
+          ]
+        },
+        "Handler": "api.handler.get",
+        "Code": {
+          "S3Bucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "S3Key": {
+            "Ref": "ArtifactKey"
+          }
+        },
+        "Timeout": 10,
+        "MemorySize": 128,
+        "ReservedConcurrentExecutions": 5,
+        "Environment": {
+          "Variables": {
+            "SCAN_TABLE": {
+              "Ref": "ScanTableName"
+            },
+            "REPO_INDEX": {
+              "Ref": "RepoIndexName"
+            },
+            "ALLOWED_ORIGIN": {
+              "Ref": "AllowedOrigin"
+            },
+            "PIPELINE_VERSION": {
+              "Ref": "PipelineVersion"
+            },
+            "REPORT_BUCKET": {
+              "Ref": "ReportBucketName"
+            }
+          }
+        }
+      },
+      "DependsOn": [
+        "GetLog"
+      ]
+    },
+    "GetMethod": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "Scan"
+        },
+        "HttpMethod": "GET",
+        "AuthorizationType": "NONE",
+        "ApiKeyRequired": true,
+        "Integration": {
+          "Type": "AWS_PROXY",
+          "IntegrationHttpMethod": "POST",
+          "Uri": {
+            "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${GetFunction.Arn}/invocations"
+          }
+        }
+      }
+    },
+    "GetPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "GetFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/GET/scans/*"
+        }
+      }
+    },
+    "ListLog": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Prefix}-list"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "ListRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "scan-access",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${Prefix}-list:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:Query"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ScanTableName}/index/${RepoIndexName}"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ListFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${Prefix}-list"
+        },
+        "Runtime": "python3.12",
+        "Role": {
+          "Fn::GetAtt": [
+            "ListRole",
+            "Arn"
+          ]
+        },
+        "Handler": "api.handler.list_scans",
+        "Code": {
+          "S3Bucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "S3Key": {
+            "Ref": "ArtifactKey"
+          }
+        },
+        "Timeout": 10,
+        "MemorySize": 128,
+        "ReservedConcurrentExecutions": 5,
+        "Environment": {
+          "Variables": {
+            "SCAN_TABLE": {
+              "Ref": "ScanTableName"
+            },
+            "REPO_INDEX": {
+              "Ref": "RepoIndexName"
+            },
+            "ALLOWED_ORIGIN": {
+              "Ref": "AllowedOrigin"
+            },
+            "PIPELINE_VERSION": {
+              "Ref": "PipelineVersion"
+            }
+          }
+        }
+      },
+      "DependsOn": [
+        "ListLog"
+      ]
+    },
+    "ListMethod": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "Scans"
+        },
+        "HttpMethod": "GET",
+        "AuthorizationType": "NONE",
+        "ApiKeyRequired": true,
+        "Integration": {
+          "Type": "AWS_PROXY",
+          "IntegrationHttpMethod": "POST",
+          "Uri": {
+            "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ListFunction.Arn}/invocations"
+          }
+        }
+      }
+    },
+    "ListPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "ListFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/GET/scans"
+        }
+      }
+    },
+    "ScansOptions": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "Scans"
+        },
+        "HttpMethod": "OPTIONS",
+        "AuthorizationType": "NONE",
+        "Integration": {
+          "Type": "MOCK",
+          "RequestTemplates": {
+            "application/json": "{\"statusCode\": 200}"
+          },
+          "IntegrationResponses": [
+            {
+              "StatusCode": "200",
+              "ResponseParameters": {
+                "method.response.header.Access-Control-Allow-Origin": {
+                  "Fn::Sub": "'${AllowedOrigin}'"
+                },
+                "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Api-Key'",
+                "method.response.header.Access-Control-Allow-Methods": "'GET,POST,OPTIONS'"
+              }
+            }
+          ]
+        },
+        "MethodResponses": [
+          {
+            "StatusCode": "200",
+            "ResponseParameters": {
+              "method.response.header.Access-Control-Allow-Origin": true,
+              "method.response.header.Access-Control-Allow-Headers": true,
+              "method.response.header.Access-Control-Allow-Methods": true
+            }
+          }
+        ]
+      }
+    },
+    "ScanOptions": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "Scan"
+        },
+        "HttpMethod": "OPTIONS",
+        "AuthorizationType": "NONE",
+        "Integration": {
+          "Type": "MOCK",
+          "RequestTemplates": {
+            "application/json": "{\"statusCode\": 200}"
+          },
+          "IntegrationResponses": [
+            {
+              "StatusCode": "200",
+              "ResponseParameters": {
+                "method.response.header.Access-Control-Allow-Origin": {
+                  "Fn::Sub": "'${AllowedOrigin}'"
+                },
+                "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Api-Key'",
+                "method.response.header.Access-Control-Allow-Methods": "'GET,POST,OPTIONS'"
+              }
+            }
+          ]
+        },
+        "MethodResponses": [
+          {
+            "StatusCode": "200",
+            "ResponseParameters": {
+              "method.response.header.Access-Control-Allow-Origin": true,
+              "method.response.header.Access-Control-Allow-Headers": true,
+              "method.response.header.Access-Control-Allow-Methods": true
+            }
+          }
+        ]
+      }
+    },
+    "DEFAULT4XXResponse": {
+      "Type": "AWS::ApiGateway::GatewayResponse",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResponseType": "DEFAULT_4XX",
+        "ResponseParameters": {
+          "gatewayresponse.header.Access-Control-Allow-Origin": {
+            "Fn::Sub": "'${AllowedOrigin}'"
+          }
+        }
+      }
+    },
+    "DEFAULT5XXResponse": {
+      "Type": "AWS::ApiGateway::GatewayResponse",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResponseType": "DEFAULT_5XX",
+        "ResponseParameters": {
+          "gatewayresponse.header.Access-Control-Allow-Origin": {
+            "Fn::Sub": "'${AllowedOrigin}'"
+          }
+        }
+      }
+    },
+    "DeploymentV1": {
+      "Type": "AWS::ApiGateway::Deployment",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        }
+      },
+      "DependsOn": [
+        "SubmitMethod",
+        "GetMethod",
+        "ListMethod",
+        "ScansOptions",
+        "ScanOptions",
+        "SubmitPermission",
+        "GetPermission",
+        "ListPermission"
+      ]
+    },
+    "Stage": {
+      "Type": "AWS::ApiGateway::Stage",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "DeploymentId": {
+          "Ref": "DeploymentV1"
+        },
+        "StageName": "v1",
+        "MethodSettings": [
+          {
+            "ResourcePath": "/*",
+            "HttpMethod": "*",
+            "MetricsEnabled": true,
+            "ThrottlingRateLimit": 5,
+            "ThrottlingBurstLimit": 10
+          }
+        ]
+      }
+    },
+    "Key": {
+      "Type": "AWS::ApiGateway::ApiKey",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "${Prefix}-demo-key"
+        },
+        "Enabled": true
+      }
+    },
+    "Plan": {
+      "Type": "AWS::ApiGateway::UsagePlan",
+      "Properties": {
+        "UsagePlanName": {
+          "Fn::Sub": "${Prefix}-demo"
+        },
+        "ApiStages": [
+          {
+            "ApiId": {
+              "Ref": "RestApi"
+            },
+            "Stage": {
+              "Ref": "Stage"
+            }
+          }
+        ],
+        "Throttle": {
+          "RateLimit": 5,
+          "BurstLimit": 10
+        },
+        "Quota": {
+          "Limit": 200,
+          "Period": "DAY"
+        }
+      }
+    },
+    "PlanKey": {
+      "Type": "AWS::ApiGateway::UsagePlanKey",
+      "Properties": {
+        "KeyId": {
+          "Ref": "Key"
+        },
+        "KeyType": "API_KEY",
+        "UsagePlanId": {
+          "Ref": "Plan"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "ApiUrl": {
+      "Value": {
+        "Fn::Sub": "https://${RestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/v1"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${Prefix}-ApiUrl"
+        }
+      }
+    },
+    "ApiKeyId": {
+      "Value": {
+        "Ref": "Key"
+      },
+      "Export": {
+        "Name": {
+          "Fn::Sub": "${Prefix}-ApiKeyId"
+        }
+      }
+    }
+  }
+}
