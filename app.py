@@ -1,5 +1,6 @@
 """Intentionally vulnerable demo app. Every issue here is deliberate."""
 import hashlib
+import ipaddress
 import os
 import pickle
 import sqlite3
@@ -11,7 +12,7 @@ from flask import Flask, request
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "dev-secret-key-do-not-use-1234567890"   # hardcoded secret
-DB_PASSWORD = "SuperSecretPassw0rd!"                                 # hardcoded credential
+DB_PASSWORD = os.environ.get("DB_PASSWORD")
 
 
 def db():
@@ -22,14 +23,14 @@ def db():
 def get_user():
     name = request.args.get("name", "")
     cur = db().cursor()
-    cur.execute("SELECT * FROM users WHERE name = '" + name + "'")      # SQL injection
+    cur.execute("SELECT * FROM users WHERE name = ?", (name,))
     return {"rows": cur.fetchall()}
 
 
 @app.route("/ping")
 def ping():
     host = request.args.get("host", "127.0.0.1")
-    out = subprocess.check_output("ping -c 1 " + host, shell=True)      # command injection
+    out = subprocess.check_output(["ping", "-c", "1", "--", str(ipaddress.ip_address(host))])
     return out
 
 
@@ -40,7 +41,7 @@ def load():
 
 @app.route("/config", methods=["POST"])
 def config():
-    return {"cfg": yaml.load(request.data, Loader=yaml.Loader)}        # unsafe YAML load
+    return {"cfg": yaml.safe_load(request.data)}
 
 
 @app.route("/calc")
