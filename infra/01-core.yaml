@@ -1,0 +1,144 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Vulnerability scanner 01-core: tables, queues, buckets and the worker image repository"
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: vulnscan
+    AllowedPattern: "vulnscan(-[a-z0-9]+)?"
+  ReportCorsOrigins:
+    Type: CommaDelimitedList
+    Default: "*"
+  MaxReceiveCount:
+    Type: Number
+    Default: 3
+
+Resources:
+  ScansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${Prefix}-scans"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: scan_id, AttributeType: S }
+        - { AttributeName: repo_url, AttributeType: S }
+        - { AttributeName: created_at, AttributeType: S }
+      KeySchema:
+        - { AttributeName: scan_id, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        - IndexName: RepoCreatedIndex
+          KeySchema:
+            - { AttributeName: repo_url, KeyType: HASH }
+            - { AttributeName: created_at, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  FindingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${Prefix}-findings"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: scan_id, AttributeType: S }
+        - { AttributeName: finding_id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: scan_id, KeyType: HASH }
+        - { AttributeName: finding_id, KeyType: RANGE }
+
+  CacheTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${Prefix}-explanation-cache"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: cache_key, AttributeType: S }
+      KeySchema:
+        - { AttributeName: cache_key, KeyType: HASH }
+
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${Prefix}-reports-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [GET]
+            AllowedOrigins: !Ref ReportCorsOrigins
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-reports, Status: Enabled, ExpirationInDays: 90 }
+
+  ReportsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReportsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt ReportsBucket.Arn, !Sub "${ReportsBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  ArtifactsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${Prefix}-artifacts-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  ScanDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${Prefix}-scan-dlq"
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  ScanQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${Prefix}-scan-queue"
+      VisibilityTimeout: 300
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ScanDLQ.Arn
+        maxReceiveCount: !Ref MaxReceiveCount
+
+  WorkerRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${Prefix}-worker"
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EmptyOnDelete: true
+
+Outputs:
+  ScanTable:           { Value: !Ref ScansTable,           Export: { Name: !Sub "${Prefix}-ScanTable" } }
+  ScanTableArn:        { Value: !GetAtt ScansTable.Arn,    Export: { Name: !Sub "${Prefix}-ScanTableArn" } }
+  FindingsTable:       { Value: !Ref FindingsTable,        Export: { Name: !Sub "${Prefix}-FindingsTable" } }
+  FindingsTableArn:    { Value: !GetAtt FindingsTable.Arn, Export: { Name: !Sub "${Prefix}-FindingsTableArn" } }
+  RepoIndex:           { Value: RepoCreatedIndex }
+  CacheTable:          { Value: !Ref CacheTable,           Export: { Name: !Sub "${Prefix}-CacheTable" } }
+  CacheTableArn:       { Value: !GetAtt CacheTable.Arn,    Export: { Name: !Sub "${Prefix}-CacheTableArn" } }
+  ReportBucket:        { Value: !Ref ReportsBucket,        Export: { Name: !Sub "${Prefix}-ReportBucket" } }
+  ReportBucketArn:     { Value: !GetAtt ReportsBucket.Arn, Export: { Name: !Sub "${Prefix}-ReportBucketArn" } }
+  ArtifactBucket:      { Value: !Ref ArtifactsBucket }
+  QueueUrl:            { Value: !Ref ScanQueue,            Export: { Name: !Sub "${Prefix}-QueueUrl" } }
+  QueueArn:            { Value: !GetAtt ScanQueue.Arn,     Export: { Name: !Sub "${Prefix}-QueueArn" } }
+  ScanQueueName:       { Value: !GetAtt ScanQueue.QueueName, Export: { Name: !Sub "${Prefix}-ScanQueueName" } }
+  ScanDLQName:         { Value: !GetAtt ScanDLQ.QueueName, Export: { Name: !Sub "${Prefix}-ScanDLQName" } }
+  WorkerRepositoryUri: { Value: !GetAtt WorkerRepository.RepositoryUri, Export: { Name: !Sub "${Prefix}-WorkerRepositoryUri" } }

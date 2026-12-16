@@ -48,7 +48,7 @@ function Progress({ scan, now }) {
 }
 
 function Tiles({ scan }) {
-  const c = scan.counts
+  const c = scan.counts || { HIGH: '–', MEDIUM: '–', LOW: '–' }
   const t = scan.timings
   return (
     <div className="tiles">
@@ -56,9 +56,9 @@ function Tiles({ scan }) {
       <div className={'tile medium' + (c.MEDIUM ? '' : ' zero')}><span className="mono tile-n">{c.MEDIUM}</span>Medium</div>
       <div className={'tile low' + (c.LOW ? '' : ' zero')}><span className="mono tile-n">{c.LOW}</span>Low</div>
       <div className="tile time">
-        <span className="mono tile-n">{t.total}s</span>
+        <span className="mono tile-n">{t ? t.total + 's' : '–'}</span>
         <span className="mono tile-sub">
-          {scan.reusedFrom ? 'reused, no scan' : `clone ${t.clone} · semgrep ${t.semgrep} · ai ${t.llm}`}
+          {scan.reusedFrom ? 'reused, no scan' : t && `clone ${t.clone} · semgrep ${t.semgrep} · ai ${t.llm}`}
         </span>
       </div>
     </div>
@@ -67,16 +67,16 @@ function Tiles({ scan }) {
 
 function Compare({ scan, scans, onPick, otherId }) {
   const others = scans
-    .filter((s) => s.repoKey === scan.repoKey && s.status === 'DONE' && s.scanId !== scan.scanId)
+    .filter((s) => s.repoKey === scan.repoKey && s.ref === scan.ref && s.status === 'DONE' && s.scanId !== scan.scanId)
     .sort((a, b) => b.createdAt - a.createdAt)
   const other = others.find((s) => s.scanId === otherId)
   const llm = scan.llm
-  const llmText = llm.reused
+  const llmText = !llm ? '' : llm.reused
     ? '0 Bedrock calls · reused'
-    : `${llm.llmCalls} Bedrock calls · ${llm.cacheHits} cached · ${((llm.inputTokens + llm.outputTokens) / 1000).toFixed(1)}k tokens`
+    : `${llm.llmCalls} Bedrock calls · ${llm.cacheHits} cached · ${((llm.inputTokens + llm.outputTokens) / 1000).toFixed(1)}k tokens${llm.estimatedCostUsd ? ` · $${Number(llm.estimatedCostUsd).toFixed(3)}` : ''}`
 
   let diff = null
-  if (other) {
+  if (other && other.findings) {
     const before = new Set(other.findings.map((x) => x.fingerprint))
     const now = new Set(scan.findings.map((x) => x.fingerprint))
     diff = {
@@ -95,7 +95,7 @@ function Compare({ scan, scans, onPick, otherId }) {
             <select className="mono select" value={otherId || ''} onChange={(e) => onPick(e.target.value)}>
               <option value="">no comparison</option>
               {others.map((s) => (
-                <option key={s.scanId} value={s.scanId}>{s.commitSha.slice(0, 7)} · {s.scanId}</option>
+                <option key={s.scanId} value={s.scanId}>{s.commitSha.slice(0, 7)} · {s.scanId.slice(0, 8)}</option>
               ))}
             </select>
           </label>
@@ -134,21 +134,26 @@ function downloadJson(scan) {
   URL.revokeObjectURL(a.href)
 }
 
-export default function ScanView({ scan, scans }) {
+export default function ScanView({ scan, scans, load, loadError }) {
   const live = scan.status === 'QUEUED' || scan.status === 'RUNNING'
   const now = useNow(live)
   const [owner, name] = scan.repoKey.split('/')
 
   const defaultOther = useMemo(() => {
     const others = scans
-      .filter((s) => s.repoKey === scan.repoKey && s.status === 'DONE' && s.scanId !== scan.scanId && s.createdAt < scan.createdAt)
+      .filter((s) => s.repoKey === scan.repoKey && s.ref === scan.ref && s.status === 'DONE' && s.scanId !== scan.scanId && s.createdAt < scan.createdAt)
       .sort((a, b) => b.createdAt - a.createdAt)
     const differentCommit = others.find((s) => s.commitSha !== scan.commitSha)
     return (differentCommit || others[0] || {}).scanId || ''
-  }, [scan.scanId, scan.status])
+  }, [scan.scanId, scan.status, scans.length])
   const [picked, setPicked] = useState(null)
   useEffect(() => setPicked(null), [scan.scanId])
   const otherId = picked === null ? defaultOther : picked
+  const other = scans.find((s) => s.scanId === otherId)
+  const needsOther = Boolean(other && !other.findings)
+  useEffect(() => {
+    if (needsOther) load(otherId)
+  }, [needsOther, otherId, load])
 
   return (
     <div className="scan">
@@ -180,9 +185,21 @@ export default function ScanView({ scan, scans }) {
               Same commit as <a href={'#/scan/' + scan.reusedFrom}>{scan.reusedFrom}</a> · results reused, nothing re-scanned
             </p>
           )}
+          {scan.reused && <p className="reused mono">Same commit · results reused, nothing re-scanned</p>}
+          {scan.incremental && (
+            <p className="reused mono">
+              {scan.incremental.files_changed} {scan.incremental.files_changed === 1 ? 'file' : 'files'} changed since {scan.incremental.base_commit.slice(0, 7)} · {scan.incremental.findings_carried} findings carried over
+            </p>
+          )}
           <Tiles scan={scan} />
-          <Compare scan={scan} scans={scans} otherId={otherId} onPick={setPicked} />
-          <Findings key={scan.scanId} scan={scan} />
+          {scan.findings ? (
+            <>
+              <Compare scan={scan} scans={scans} otherId={otherId} onPick={setPicked} />
+              <Findings key={scan.scanId} scan={scan} />
+            </>
+          ) : (
+            <p className="muted">{loadError || 'Loading report'}</p>
+          )}
         </>
       )}
     </div>

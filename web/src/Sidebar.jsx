@@ -5,9 +5,10 @@ function shortName(repoKey) {
 function subline(s) {
   if (s.status === 'DONE') {
     const c = s.counts
+    if (!c) return 'done'
     return s.reusedFrom ? 'reused' : `${c.HIGH} · ${c.MEDIUM} · ${c.LOW}`
   }
-  if (s.status === 'RUNNING') return s.stage === 'explain' ? 'explaining' : s.stage
+  if (s.status === 'RUNNING') return s.stage === 'explain' ? 'explaining' : s.stage || 'running'
   return s.status.toLowerCase()
 }
 

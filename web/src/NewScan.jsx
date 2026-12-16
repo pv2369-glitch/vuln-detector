@@ -7,14 +7,22 @@ export default function NewScan({ onSubmit, notFound }) {
   const [force, setForce] = useState(false)
   const [error, setError] = useState(notFound ? 'That scan does not exist.' : '')
 
-  function submit(e) {
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e) {
     e.preventDefault()
     const repoKey = parseRepo(url)
     if (!repoKey) {
       setError('Use a GitHub URL like https://github.com/owner/repo')
       return
     }
-    onSubmit({ repoKey, ref: ref.trim(), force })
+    setBusy(true)
+    try {
+      await onSubmit({ repoKey, ref: ref.trim(), force })
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
   }
 
   return (
@@ -45,7 +53,7 @@ export default function NewScan({ onSubmit, notFound }) {
           </label>
         </div>
         <p id="repo-error" className="error" role="alert">{error}</p>
-        <button type="submit" className="btn">Scan</button>
+        <button type="submit" className="btn" disabled={busy}>Scan</button>
       </form>
     </div>
   )

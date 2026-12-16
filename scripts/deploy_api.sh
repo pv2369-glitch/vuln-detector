@@ -11,12 +11,13 @@ if [[ "$prefix" == vulnscan && "${ALLOW_SHARED:-}" != yes ]]; then
 fi
 : "${EXPECTED_AWS_ACCOUNT:?Set the confirmed shared AWS account ID}"
 : "${SCAN_TABLE:?Set core scans table name}"
+: "${FINDINGS_TABLE:?Set core findings table name}"
 : "${QUEUE_URL:?Set core queue URL}"
 : "${QUEUE_ARN:?Set core queue ARN}"
 : "${REPORT_BUCKET:?Set core reports bucket}"
 : "${ARTIFACT_BUCKET:?Set an existing us-east-1 artifact bucket}"
 : "${ALLOWED_ORIGIN:?Set the exact frontend origin}"
-for name in "$SCAN_TABLE" "$REPORT_BUCKET"; do
+for name in "$SCAN_TABLE" "$FINDINGS_TABLE" "$REPORT_BUCKET"; do
   [[ "$name" == "$prefix-"* ]] || { echo "Core resource name does not match $prefix: $name"; exit 1; }
 done
 [[ "$QUEUE_ARN" == *":$prefix-"* ]] || { echo "Queue name does not match prefix"; exit 1; }
@@ -37,7 +38,7 @@ fi
 aws s3 cp artifacts/api.zip "s3://$ARTIFACT_BUCKET/$key" --only-show-errors
 aws cloudformation deploy --stack-name "$prefix-05-api" --template-file infra/05-api.json \
   --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset \
-  --parameter-overrides Prefix="$prefix" ScanTableName="$SCAN_TABLE" RepoIndexName="${REPO_INDEX:-RepoCreatedIndex}" \
+  --parameter-overrides Prefix="$prefix" ScanTableName="$SCAN_TABLE" FindingsTableName="$FINDINGS_TABLE" RepoIndexName="${REPO_INDEX:-RepoCreatedIndex}" \
   ScanQueueUrl="$QUEUE_URL" ScanQueueArn="$QUEUE_ARN" ReportBucketName="$REPORT_BUCKET" \
   ArtifactBucket="$ARTIFACT_BUCKET" ArtifactKey="$key" AllowedOrigin="$ALLOWED_ORIGIN" \
   PipelineVersion="${PIPELINE_VERSION:-v1}"

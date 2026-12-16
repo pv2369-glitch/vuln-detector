@@ -1,0 +1,262 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Vulnerability scanner 04-worker: Fargate scan worker scaled on queue depth"
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: vulnscan
+  ImageTag:
+    Type: String
+    Description: Tag of the worker image pushed to the ECR repository from stack 1 (e.g. v1). Change it to roll out a new image.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The default VPC.
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two or more public subnets of that VPC.
+  BedrockModelId:
+    Type: String
+    Default: us.amazon.ergo-1.0
+    Description: Converse model or inference profile. Empty turns explanations off.
+  BedrockMaxFindings:
+    Type: Number
+    Default: 40
+  BedrockInputUsdPerMillion:
+    Type: String
+    Default: "1.1"
+  BedrockOutputUsdPerMillion:
+    Type: String
+    Default: "3.3"
+  MinWorkers:
+    Type: Number
+    Default: 0
+    Description: 0 = scale to zero when idle. Set to 1 for the live demo to skip the cold start.
+  MaxWorkers:
+    Type: Number
+    Default: 5
+  TaskCpu:
+    Type: String
+    Default: "1024"
+  TaskMemory:
+    Type: String
+    Default: "2048"
+  ContainerInsights:
+    Type: String
+    Default: enabled
+    AllowedValues: [enabled, disabled]
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${Prefix}-worker"
+      RetentionInDays: 7
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${Prefix}-cluster"
+      ClusterSettings: [{ Name: containerInsights, Value: !Ref ContainerInsights }]
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy]
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: worker
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility, sqs:GetQueueAttributes]
+                Resource: { "Fn::ImportValue": !Sub "${Prefix}-QueueArn" }
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: { "Fn::ImportValue": !Sub "${Prefix}-ScanTableArn" }
+              - Effect: Allow
+                Action: [dynamodb:Query]
+                Resource: !Sub ["${Arn}/index/RepoCreatedIndex", { Arn: { "Fn::ImportValue": !Sub "${Prefix}-ScanTableArn" } }]
+              - Effect: Allow
+                Action: [dynamodb:BatchWriteItem, dynamodb:Query]
+                Resource: { "Fn::ImportValue": !Sub "${Prefix}-FindingsTableArn" }
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: { "Fn::ImportValue": !Sub "${Prefix}-CacheTableArn" }
+              - Effect: Allow
+                Action: [s3:PutObject]
+                Resource: !Sub ["${Arn}/reports/*", { Arn: { "Fn::ImportValue": !Sub "${Prefix}-ReportBucketArn" } }]
+              - Effect: Allow
+                Action: [bedrock:InvokeModel]
+                Resource:
+                  - "arn:aws:bedrock:*::foundation-model/*"
+                  - "arn:aws:bedrock:::foundation-model/*"
+                  - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Scan worker - outbound only (GitHub, AWS APIs)
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 53, ToPort: 53, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: udp, FromPort: 53, ToPort: 53, CidrIp: 0.0.0.0/0 }
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${Prefix}-worker"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      RuntimePlatform: { OperatingSystemFamily: LINUX, CpuArchitecture: X86_64 }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      EphemeralStorage: { SizeInGiB: 30 }
+      Volumes: [{ Name: scratch }]
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Sub
+            - "${Uri}:${ImageTag}"
+            - Uri: { "Fn::ImportValue": !Sub "${Prefix}-WorkerRepositoryUri" }
+          Essential: true
+          ReadonlyRootFilesystem: true
+          MountPoints: [{ SourceVolume: scratch, ContainerPath: /tmp }]
+          StopTimeout: 120
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: worker
+          Environment:
+            - { Name: QUEUE_URL, Value: { "Fn::ImportValue": !Sub "${Prefix}-QueueUrl" } }
+            - { Name: SCAN_TABLE, Value: { "Fn::ImportValue": !Sub "${Prefix}-ScanTable" } }
+            - { Name: FINDINGS_TABLE, Value: { "Fn::ImportValue": !Sub "${Prefix}-FindingsTable" } }
+            - { Name: CACHE_TABLE, Value: { "Fn::ImportValue": !Sub "${Prefix}-CacheTable" } }
+            - { Name: REPORT_BUCKET, Value: { "Fn::ImportValue": !Sub "${Prefix}-ReportBucket" } }
+            - { Name: BEDROCK_MODEL_ID, Value: !Ref BedrockModelId }
+            - { Name: BEDROCK_MAX_FINDINGS, Value: !Ref BedrockMaxFindings }
+            - { Name: BEDROCK_INPUT_USD_PER_MILLION, Value: !Ref BedrockInputUsdPerMillion }
+            - { Name: BEDROCK_OUTPUT_USD_PER_MILLION, Value: !Ref BedrockOutputUsdPerMillion }
+            - { Name: AWS_REGION, Value: !Ref AWS::Region }
+            - { Name: PYTHONDONTWRITEBYTECODE, Value: "1" }
+
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub "${Prefix}-worker"
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref TaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: !Ref MinWorkers
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 0
+        MaximumPercent: 200
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Ref SubnetIds
+          SecurityGroups: [!Ref TaskSecurityGroup]
+  ScalableTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Properties:
+      ServiceNamespace: ecs
+      ScalableDimension: ecs:service:DesiredCount
+      ResourceId: !Sub "service/${Cluster}/${Service.Name}"
+      MinCapacity: !Ref MinWorkers
+      MaxCapacity: !Ref MaxWorkers
+
+  ScaleOutPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: !Sub "${Prefix}-scale-out"
+      PolicyType: StepScaling
+      ScalingTargetId: !Ref ScalableTarget
+      StepScalingPolicyConfiguration:
+        AdjustmentType: ChangeInCapacity
+        Cooldown: 60
+        MetricAggregationType: Maximum
+        StepAdjustments:
+          - { MetricIntervalLowerBound: 0, MetricIntervalUpperBound: 3, ScalingAdjustment: 1 }
+          - { MetricIntervalLowerBound: 3, MetricIntervalUpperBound: 10, ScalingAdjustment: 2 }
+          - { MetricIntervalLowerBound: 10, ScalingAdjustment: 4 }
+
+  ScaleOutAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-queue-backlog"
+      AlarmDescription: Messages waiting in the scan queue -> add workers
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: { "Fn::ImportValue": !Sub "${Prefix}-ScanQueueName" } }]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ScaleOutPolicy]
+
+  ScaleInPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: !Sub "${Prefix}-scale-in"
+      PolicyType: StepScaling
+      ScalingTargetId: !Ref ScalableTarget
+      StepScalingPolicyConfiguration:
+        AdjustmentType: ExactCapacity
+        Cooldown: 120
+        MetricAggregationType: Maximum
+        StepAdjustments:
+          - { MetricIntervalUpperBound: 0, ScalingAdjustment: !Ref MinWorkers }
+
+  ScaleInAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-queue-idle"
+      AlarmDescription: Nothing waiting and nothing in flight for 5 minutes -> scale to MinWorkers
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 5
+      Threshold: 0
+      ComparisonOperator: LessThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref ScaleInPolicy]
+      Metrics:
+        - Id: visible
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesVisible
+              Dimensions: [{ Name: QueueName, Value: { "Fn::ImportValue": !Sub "${Prefix}-ScanQueueName" } }]
+            Period: 60
+            Stat: Maximum
+        - Id: inflight
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesNotVisible
+              Dimensions: [{ Name: QueueName, Value: { "Fn::ImportValue": !Sub "${Prefix}-ScanQueueName" } }]
+            Period: 60
+            Stat: Maximum
+        - Id: total
+          Expression: visible + inflight
+          Label: Waiting plus in-flight scans
+          ReturnData: true
+
+Outputs:
+  ClusterName: { Value: !Ref Cluster, Export: { Name: !Sub "${Prefix}-ClusterName" } }
+  ServiceName: { Value: !GetAtt Service.Name, Export: { Name: !Sub "${Prefix}-ServiceName" } }
+  ServiceArn:  { Value: !Ref Service, Export: { Name: !Sub "${Prefix}-ServiceArn" } }
+  LogGroup:    { Value: !Ref LogGroup, Export: { Name: !Sub "${Prefix}-WorkerLogGroup" } }

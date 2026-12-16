@@ -42,8 +42,8 @@ class GitHubResolver:
 
 
 class DynamoStore:
-    def __init__(self, table, index="RepoCreatedIndex"):
-        self.table, self.index = table, index
+    def __init__(self, table, index="RepoCreatedIndex", findings_table=None):
+        self.table, self.index, self.findings_table = table, index, findings_table
 
     def create(self, record):
         self.table.put_item(Item=record, ConditionExpression="attribute_not_exists(scan_id)")
@@ -71,6 +71,17 @@ class DynamoStore:
             args["ExclusiveStartKey"] = cursor
         result = self.table.query(**args)
         return result.get("Items", []), result.get("LastEvaluatedKey")
+
+    def list_findings(self, scan_id, limit, severity=None, after=None):
+        args = dict(KeyConditionExpression="scan_id = :scan",
+                    ExpressionAttributeValues={":scan": scan_id}, Limit=limit)
+        if severity:
+            args["FilterExpression"] = "severity = :severity"
+            args["ExpressionAttributeValues"][":severity"] = severity
+        if after:
+            args["ExclusiveStartKey"] = {"scan_id": scan_id, "finding_id": after}
+        result = self.findings_table.query(**args)
+        return result.get("Items", []), result.get("LastEvaluatedKey", {}).get("finding_id")
 
     def find_done(self, repo, commit, pipeline_version):
         cursor = None
