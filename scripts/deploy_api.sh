@@ -41,5 +41,5 @@ aws cloudformation deploy --stack-name "$prefix-05-api" --template-file infra/05
   --parameter-overrides Prefix="$prefix" ScanTableName="$SCAN_TABLE" FindingsTableName="$FINDINGS_TABLE" RepoIndexName="${REPO_INDEX:-RepoCreatedIndex}" \
   ScanQueueUrl="$QUEUE_URL" ScanQueueArn="$QUEUE_ARN" ReportBucketName="$REPORT_BUCKET" \
   ArtifactBucket="$ARTIFACT_BUCKET" ArtifactKey="$key" AllowedOrigin="$ALLOWED_ORIGIN" \
-  PipelineVersion="${PIPELINE_VERSION:-v1}"
+  PipelineVersion="${PIPELINE_VERSION:-v3}"
 aws cloudformation describe-stacks --stack-name "$prefix-05-api" --query 'Stacks[0].Outputs'

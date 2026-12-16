@@ -35,7 +35,7 @@ button { cursor: pointer; }
 .side { width: 280px; flex: none; background: var(--ink); color: var(--paper); display: flex; flex-direction: column; }
 .side a { color: var(--paper); text-decoration: none; }
 .brand { padding: 22px 20px; font-weight: 700; font-size: 17px; }
-.new { margin: 0 16px 16px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--paper); font-weight: 600; font-size: 14px; }
+.side .new { margin: 0 16px 16px; min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--paper); font-weight: 600; font-size: 14px; }
 .side a.new.on { background: var(--paper); color: var(--ink); }
 .side-label { margin: 8px 20px; font-size: 11px; color: var(--side-mute); }
 .side-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }

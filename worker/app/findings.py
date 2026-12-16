@@ -79,7 +79,7 @@ CWE_TITLES = {
     "CWE-1327": "Listens on every interface",
     "CWE-732": "Loose file permissions", "CWE-770": "Request without a timeout", "CWE-798": "Hardcoded credential",
 }
-IGNORED = ("bandit.B101", "bandit.B404")
+IGNORED = ("bandit.B101", "bandit.B404", "bandit.B603")
 
 
 def _title(rule_id, cwe=()):

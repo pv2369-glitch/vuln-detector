@@ -17,7 +17,7 @@ parameters = {
     "ArtifactBucket": {"Type":"String"},
     "ArtifactKey": {"Type":"String"},
     "AllowedOrigin": {"Type":"String","AllowedPattern":r"https?://[A-Za-z0-9.:-]+"},
-    "PipelineVersion": {"Type":"String","Default":"v1"},
+    "PipelineVersion": {"Type":"String","Default":"v3"},
 }
 resources = {}
 def add(name, typ, props, **other):

@@ -38,7 +38,7 @@
     },
     "PipelineVersion": {
       "Type": "String",
-      "Default": "v1"
+      "Default": "v3"
     }
   },
   "Resources": {
