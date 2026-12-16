@@ -42,7 +42,7 @@ function Row({ f, open, onToggle, repoUrl, sha }) {
           <div className="col">
             <Code f={f} />
             <p className="mono muted tiny">
-              {f.ruleId} · {(f.cwe || []).map((c) => c.split(':')[0]).join(', ')} · <a href={`${repoUrl}/blob/${sha}/${f.path}#L${f.startLine}`} target="_blank" rel="noreferrer">GitHub</a>
+              {f.ruleId}{f.alsoMatched && f.alsoMatched.length > 0 && ` + ${f.alsoMatched.length} more`} · {(f.cwe || []).map((c) => c.split(':')[0]).join(', ')} · <a href={`${repoUrl}/blob/${sha}/${f.path}#L${f.startLine}`} target="_blank" rel="noreferrer">GitHub</a>
             </p>
           </div>
           {e ? (
@@ -50,7 +50,7 @@ function Row({ f, open, onToggle, repoUrl, sha }) {
               <p>{e.explanation}</p>
               <p className="strong">{e.fix}</p>
               {e.fixedCode && <pre className="mono fixed">{e.fixedCode}</pre>}
-              <p className="mono muted tiny">{e.cached ? 'cached explanation' : 'explained by opus 5.5'}</p>
+              <p className="mono muted tiny">{e.cached ? 'cached explanation' : 'ai explanation'}</p>
             </div>
           ) : (
             <p className="muted">No AI explanation for this one.</p>

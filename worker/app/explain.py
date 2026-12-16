@@ -55,6 +55,13 @@ def cache_key(finding, model_id):
     return hashlib.sha256(body.encode()).hexdigest()
 
 
+def strip_fence(text):
+    text = text.strip()
+    if text.startswith("```") and text.endswith("```"):
+        return text[3:-3].strip().removeprefix("json")
+    return text
+
+
 def valid_answer(obj):
     return (isinstance(obj, dict) and
             all(isinstance(obj.get(k), str) and 0 < len(obj[k].strip()) <= 3000
@@ -121,6 +128,9 @@ class Explainer:
             batch = keys[offset:offset + self.batch_size]
             entries = [{"id": key, **metadata(results[pending[key][0]])} for key in batch]
             answers = self._invoke(entries, usage)
+            missing = [e for e in entries if e["id"] not in answers]
+            if answers and missing:
+                answers.update(self._invoke(missing, usage))
             for key in batch:
                 answer = answers.get(key)
                 if answer:
@@ -144,7 +154,7 @@ class Explainer:
             response = self.client.converse(modelId=self.model_id,
                 system=[{"text": SYSTEM}],
                 messages=[{"role": "user", "content": [{"text": json.dumps(entries)}]}],
-                inferenceConfig={"maxTokens": min(4096, 400 * len(entries)), "temperature": 0})
+                inferenceConfig={"maxTokens": 1000 * len(entries)})
         except Exception as exc:
             usage.usage_unknown_calls += 1
             LOG.warning("Bedrock call failed: %s", type(exc).__name__)
@@ -163,7 +173,7 @@ class Explainer:
         try:
             blocks = response["output"]["message"]["content"]
             raw = "".join(block.get("text", "") for block in blocks)
-            answers = json.loads(raw)
+            answers = json.loads(strip_fence(raw))
             if not isinstance(answers, list):
                 return {}
             expected = {e["id"] for e in entries}

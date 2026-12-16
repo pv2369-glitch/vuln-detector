@@ -29,18 +29,18 @@ test('submit matches real API request, including branch', async () => {
   assert.equal((await api.submit({ repoKey: 'team/demo', ref: 'feature/test', force: true })).reused, false)
 })
 
-test('read fetches report without forwarding API key', async () => {
-  const calls = []
+test('read loads every page of findings', async () => {
+  const urls = []
+  const pages = [record, { items: [finding], next_cursor: '00000' }, { items: [finding], next_cursor: null }]
   const api = createScanApi({ baseUrl: 'https://example.invalid/v1', apiKey: 'test-key',
-    fetcher: async (url, opts) => {
-      calls.push([url, opts])
-      return reply(calls.length === 1 ? record : { findings: [finding] })
-    } })
+    fetcher: async url => { urls.push(url); return reply(pages[urls.length - 1]) } })
   const scan = await api.get(record.scan_id)
+  assert.equal(scan.findings.length, 2)
   assert.equal(scan.findings[0].explanation.fix, 'Use validated input')
   assert.equal(scan.llm.inputTokens, 10)
   assert.equal(scan.reportLoaded, true)
-  assert.equal(calls[1][1].headers, undefined)
+  assert.ok(urls[1].endsWith('/findings'))
+  assert.ok(urls[2].endsWith('/findings?cursor=00000'))
 })
 
 test('history does not invent findings, elapsed time or tokens', () => {

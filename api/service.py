@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 SHA = re.compile(r"[0-9a-f]{40}")
 SCAN_ID = re.compile(r"[0-9a-f]{32}")
+FINDING_ID = re.compile(r"[0-9]{5}")
 PIPELINE_VERSION = "v1"
 
 
@@ -124,6 +125,17 @@ class ScanService:
                 raise RequestError(500, "Invalid report storage key")
             result["report_url"] = self.signer.sign(key)
         return 200, result
+
+    def findings(self, scan_id, params):
+        if not isinstance(scan_id, str) or not SCAN_ID.fullmatch(scan_id):
+            raise RequestError(400, "Invalid scan ID")
+        severity, cursor = params.get("severity"), params.get("cursor")
+        if severity and severity not in ("HIGH", "MEDIUM", "LOW"):
+            raise RequestError(400, "severity must be HIGH, MEDIUM or LOW")
+        if cursor and not FINDING_ID.fullmatch(cursor):
+            raise RequestError(400, "Invalid pagination cursor")
+        items, next_cursor = self.store.list_findings(scan_id, 200, severity, cursor)
+        return 200, {"items": items, "next_cursor": next_cursor}
 
     def list(self, params):
         repo = normalize_repo(params.get("repo_url", params.get("repoUrl")))

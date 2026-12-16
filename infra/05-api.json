@@ -10,6 +10,9 @@
     "ScanTableName": {
       "Type": "String"
     },
+    "FindingsTableName": {
+      "Type": "String"
+    },
     "RepoIndexName": {
       "Type": "String",
       "Default": "RepoCreatedIndex"
@@ -77,6 +80,18 @@
           "Ref": "Scans"
         },
         "PathPart": "{id}"
+      }
+    },
+    "ScanFindings": {
+      "Type": "AWS::ApiGateway::Resource",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ParentId": {
+          "Ref": "Scan"
+        },
+        "PathPart": "findings"
       }
     },
     "SubmitLog": {
@@ -177,8 +192,7 @@
           }
         },
         "Timeout": 20,
-        "MemorySize": 128,
-        "ReservedConcurrentExecutions": 5,
+        "MemorySize": 1024,
         "Environment": {
           "Variables": {
             "SCAN_TABLE": {
@@ -324,8 +338,7 @@
           }
         },
         "Timeout": 10,
-        "MemorySize": 128,
-        "ReservedConcurrentExecutions": 5,
+        "MemorySize": 1024,
         "Environment": {
           "Variables": {
             "SCAN_TABLE": {
@@ -381,6 +394,143 @@
         "Principal": "apigateway.amazonaws.com",
         "SourceArn": {
           "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/GET/scans/*"
+        }
+      }
+    },
+    "FindingsLog": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${Prefix}-findings"
+        },
+        "RetentionInDays": 7
+      }
+    },
+    "FindingsRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "scan-access",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${Prefix}-findings:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:Query"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${FindingsTableName}"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "FindingsFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${Prefix}-findings"
+        },
+        "Runtime": "python3.12",
+        "Role": {
+          "Fn::GetAtt": [
+            "FindingsRole",
+            "Arn"
+          ]
+        },
+        "Handler": "api.handler.findings",
+        "Code": {
+          "S3Bucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "S3Key": {
+            "Ref": "ArtifactKey"
+          }
+        },
+        "Timeout": 10,
+        "MemorySize": 1024,
+        "Environment": {
+          "Variables": {
+            "SCAN_TABLE": {
+              "Ref": "ScanTableName"
+            },
+            "REPO_INDEX": {
+              "Ref": "RepoIndexName"
+            },
+            "ALLOWED_ORIGIN": {
+              "Ref": "AllowedOrigin"
+            },
+            "PIPELINE_VERSION": {
+              "Ref": "PipelineVersion"
+            },
+            "FINDINGS_TABLE": {
+              "Ref": "FindingsTableName"
+            }
+          }
+        }
+      },
+      "DependsOn": [
+        "FindingsLog"
+      ]
+    },
+    "FindingsMethod": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "ScanFindings"
+        },
+        "HttpMethod": "GET",
+        "AuthorizationType": "NONE",
+        "ApiKeyRequired": true,
+        "Integration": {
+          "Type": "AWS_PROXY",
+          "IntegrationHttpMethod": "POST",
+          "Uri": {
+            "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${FindingsFunction.Arn}/invocations"
+          }
+        }
+      }
+    },
+    "FindingsPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "FindingsFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/GET/scans/*/findings"
         }
       }
     },
@@ -462,8 +612,7 @@
           }
         },
         "Timeout": 10,
-        "MemorySize": 128,
-        "ReservedConcurrentExecutions": 5,
+        "MemorySize": 1024,
         "Environment": {
           "Variables": {
             "SCAN_TABLE": {
@@ -601,6 +750,47 @@
         ]
       }
     },
+    "ScanFindingsOptions": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": {
+          "Ref": "RestApi"
+        },
+        "ResourceId": {
+          "Ref": "ScanFindings"
+        },
+        "HttpMethod": "OPTIONS",
+        "AuthorizationType": "NONE",
+        "Integration": {
+          "Type": "MOCK",
+          "RequestTemplates": {
+            "application/json": "{\"statusCode\": 200}"
+          },
+          "IntegrationResponses": [
+            {
+              "StatusCode": "200",
+              "ResponseParameters": {
+                "method.response.header.Access-Control-Allow-Origin": {
+                  "Fn::Sub": "'${AllowedOrigin}'"
+                },
+                "method.response.header.Access-Control-Allow-Headers": "'Content-Type,X-Api-Key'",
+                "method.response.header.Access-Control-Allow-Methods": "'GET,POST,OPTIONS'"
+              }
+            }
+          ]
+        },
+        "MethodResponses": [
+          {
+            "StatusCode": "200",
+            "ResponseParameters": {
+              "method.response.header.Access-Control-Allow-Origin": true,
+              "method.response.header.Access-Control-Allow-Headers": true,
+              "method.response.header.Access-Control-Allow-Methods": true
+            }
+          }
+        ]
+      }
+    },
     "DEFAULT4XXResponse": {
       "Type": "AWS::ApiGateway::GatewayResponse",
       "Properties": {
@@ -629,7 +819,7 @@
         }
       }
     },
-    "DeploymentV1": {
+    "DeploymentV2": {
       "Type": "AWS::ApiGateway::Deployment",
       "Properties": {
         "RestApiId": {
@@ -639,11 +829,14 @@
       "DependsOn": [
         "SubmitMethod",
         "GetMethod",
+        "FindingsMethod",
         "ListMethod",
         "ScansOptions",
         "ScanOptions",
+        "ScanFindingsOptions",
         "SubmitPermission",
         "GetPermission",
+        "FindingsPermission",
         "ListPermission"
       ]
     },
@@ -654,7 +847,7 @@
           "Ref": "RestApi"
         },
         "DeploymentId": {
-          "Ref": "DeploymentV1"
+          "Ref": "DeploymentV2"
         },
         "StageName": "v1",
         "MethodSettings": [
@@ -698,7 +891,7 @@
           "BurstLimit": 10
         },
         "Quota": {
-          "Limit": 200,
+          "Limit": 5000,
           "Period": "DAY"
         }
       }

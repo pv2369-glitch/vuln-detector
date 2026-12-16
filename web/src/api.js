@@ -19,12 +19,15 @@ export function createScanApi({ baseUrl, apiKey, fetcher = fetch }) {
     async get(scanId) {
       const record = await request('/scans/' + encodeURIComponent(scanId))
       let report = null
-      if (record.status === 'DONE' && record.report_url) {
-        // The presigned URL already authorizes the report request.
-        const response = await fetcher(record.report_url, { redirect: 'error' })
-        if (!response.ok) throw new Error(`Report request failed (${response.status})`)
-        report = await response.json()
-        if (!Array.isArray(report.findings)) throw new Error('Report is missing findings')
+      if (record.status === 'DONE') {
+        const findings = []
+        let cursor = null
+        do {
+          const page = await request('/scans/' + encodeURIComponent(scanId) + '/findings' + (cursor ? '?cursor=' + cursor : ''))
+          findings.push(...page.items)
+          cursor = page.next_cursor
+        } while (cursor)
+        report = { findings }
       }
       return mapScan(record, report)
     },
@@ -46,7 +49,7 @@ export function mapFinding(f) {
   }
   const explanation = typeof f.explanation === 'string' && f.remediation
     ? { title: f.title ?? ruleId, explanation: f.explanation,
-        fix: f.remediation, cached: f.explanation_status === 'CACHED' }
+        fix: f.remediation, cached: ['CACHED', 'CARRIED'].includes(f.explanation_status) }
     : (typeof f.explanation === 'object' ? f.explanation : null)
   return { ...f, ruleId, path, startLine, endLine: f.endLine ?? startLine,
     title: f.title ?? ruleId, snippet: f.snippet ?? '', snippetStart: f.snippetStart ?? startLine,
@@ -71,6 +74,7 @@ export function mapScan(record, report = null) {
     finishedAt: record.completed_at ? Date.parse(record.completed_at) : null,
     counts: record.severity_counts ?? report?.severity_counts ?? null,
     timings: record.timings ?? report?.timings ?? null,
+    incremental: record.incremental ?? null,
     findings, llm, error: record.error ?? record.error_code ?? null,
     reportLoaded: report !== null,
   }

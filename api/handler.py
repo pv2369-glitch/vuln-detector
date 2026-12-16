@@ -11,11 +11,12 @@ from api.adapters import DynamoStore, SQSQueue, GitHubResolver, S3Signer
 LOG = logging.getLogger(__name__)
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)
 def make_service(role):
     import boto3
-    table = boto3.resource("dynamodb").Table(os.environ["SCAN_TABLE"])
-    return ScanService(DynamoStore(table, os.getenv("REPO_INDEX", "RepoCreatedIndex")),
+    ddb = boto3.resource("dynamodb")
+    return ScanService(DynamoStore(ddb.Table(os.environ["SCAN_TABLE"]), os.getenv("REPO_INDEX", "RepoCreatedIndex"),
+                                   ddb.Table(os.environ["FINDINGS_TABLE"]) if role == "findings" else None),
         SQSQueue(boto3.client("sqs"), os.environ["QUEUE_URL"]) if role == "submit" else None,
         GitHubResolver() if role == "submit" else None,
         S3Signer(boto3.client("s3"), os.environ["REPORT_BUCKET"]) if role == "get" else None,
@@ -44,6 +45,9 @@ def dispatch(action, event, service=None):
             status, data = service.submit(payload)
         elif action == "get":
             status, data = service.get((event.get("pathParameters") or {}).get("id"))
+        elif action == "findings":
+            status, data = service.findings((event.get("pathParameters") or {}).get("id"),
+                                            event.get("queryStringParameters") or {})
         elif action == "list":
             status, data = service.list(event.get("queryStringParameters") or {})
         else:
@@ -68,6 +72,10 @@ def submit(event, context):
 
 def get(event, context):
     return dispatch("get", event)
+
+
+def findings(event, context):
+    return dispatch("findings", event)
 
 
 def list_scans(event, context):

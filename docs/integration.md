@@ -7,6 +7,7 @@ Confirm these fields with Pranav before merging. If his existing resource names 
 | Resource | Proposed contract |
 | --- | --- |
 | Scans DynamoDB table | String partition key `scan_id`; GSI `RepoCreatedIndex`, partition key `repo_url` (S), sort key `created_at` (S), projection ALL. |
+| Findings DynamoDB table | String partition key `scan_id`, string sort key `finding_id`. One item per finding. Written by the worker, read by the Findings Lambda. |
 | Explanation DynamoDB table | String partition key `cache_key`; attributes `explanation`, `remediation`. |
 | Scan SQS queue | Standard queue and DLQ. Worker should claim queued scans conditionally, handle at-least-once delivery and use visibility timeouts. |
 | Reports S3 bucket | Private bucket, report object at `reports/{scan_id}.json`. |
@@ -77,6 +78,10 @@ The returned usage is JSON-safe. Estimated model cost is null when request usage
 ### GET /scans/{id}
 
 HTTP 200 scan metadata including usage. DONE scans include a five-minute presigned report_url; no bucket access credentials are returned. HTTP 404 for nonexistent IDs.
+
+### GET /scans/{id}/findings?severity=HIGH&cursor=...
+
+HTTP 200 findings of one scan, highest severity first, 200 per page, and next_cursor (null at the end). severity is optional.
 
 ### GET /scans?repo_url=...&limit=20&cursor=...
 

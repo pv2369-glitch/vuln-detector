@@ -90,8 +90,9 @@ class ExplainerTests(unittest.TestCase):
     def test_partial_response(self):
         self.model.mode = "partial"
         _, usage = self.explainer.explain(findings(2))
-        self.assertEqual(usage["explained"], 1)
-        self.assertEqual(usage["failed"], 1)
+        self.assertEqual(usage["explained"], 2)
+        self.assertEqual(usage["failed"], 0)
+        self.assertEqual(usage["model_calls"], 2)
 
     def test_missing_usage(self):
         self.model.mode = "unknown_usage"
