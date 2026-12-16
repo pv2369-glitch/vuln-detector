@@ -1,8 +1,3 @@
-"""Run Semgrep with the rules baked into the image (worker/Dockerfile downloads them at build time).
-
-Using local rule files means a scan never contacts semgrep.dev, and the rules can't change
-between two scans of the same ENGINE_VERSION.
-"""
 import json
 import os
 import subprocess
@@ -33,7 +28,7 @@ def run_semgrep(target_dir, rules_dir, timeout=600):
                               env={**os.environ, "SEMGREP_SEND_METRICS": "off", "HOME": "/tmp"})
     except subprocess.TimeoutExpired:
         raise ScanError(f"Semgrep took longer than {timeout}s")
-    # Exit code 1 means "findings present" in some modes; anything above 1 is a real failure.
+    # Exit code 1 just means it found something
     if proc.returncode > 1:
         raise ScanError(f"Semgrep exited with {proc.returncode}: {proc.stderr.strip()[-500:]}")
     try:

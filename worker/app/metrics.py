@@ -1,7 +1,3 @@
-"""CloudWatch custom metrics via the Embedded Metric Format: one JSON log line, no API calls.
-
-CloudWatch Logs turns these lines into metrics in the VulnScanner namespace automatically.
-"""
 import json
 import time
 
@@ -9,7 +5,7 @@ NAMESPACE = "VulnScanner"
 
 
 def emit(metrics, dimensions=None, **properties):
-    """metrics: {name: (value, unit)}. Prints one EMF record to stdout (the awslogs driver ships it)."""
+    # CloudWatch turns this log line into metrics
     dims = dimensions or {"Service": "worker"}
     record = {
         "_aws": {

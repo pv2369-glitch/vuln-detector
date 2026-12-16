@@ -1,9 +1,3 @@
-"""Turn Semgrep's JSON output into our findings schema.
-
-A finding is a plain dict:
-    findingId, ruleId, severity (HIGH|MEDIUM|LOW), title, message, path, startLine, endLine,
-    cwe (list), owasp (list), confidence, category, snippet, snippetStart, fingerprint
-"""
 import hashlib
 import os
 import re
@@ -17,7 +11,7 @@ SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
 CONTEXT_LINES = 3
 MAX_SNIPPET_LINES = 40
 
-# Long tokens that look like keys/passwords. Used to mask secrets before they are stored or sent to the LLM.
+# Anything this long is probably a key, so hide it before saving
 _SECRET_TOKEN = re.compile(r"""(?<![A-Za-z0-9_])[A-Za-z0-9_\-+/=]{16,}(?![A-Za-z0-9_])""")
 _QUOTED = re.compile(r"""(["'])(?:(?!\1).){6,}\1""")
 
@@ -41,7 +35,6 @@ def redact(line):
 
 
 def read_snippet(repo_dir, rel_path, start, end):
-    """Return (snippet_text, first_line_number). Never reads outside repo_dir."""
     root = os.path.realpath(repo_dir)
     full = os.path.realpath(os.path.join(root, rel_path))
     if not full.startswith(root + os.sep) or not os.path.isfile(full):
@@ -57,7 +50,6 @@ def read_snippet(repo_dir, rel_path, start, end):
 
 
 def matched_lines(repo_dir, rel_path, start, end):
-    """Only the matched lines, used for the fingerprint (context lines are excluded so edits nearby don't change it)."""
     text, first = read_snippet(repo_dir, rel_path, start, end)
     lines = text.splitlines()
     return "\n".join(lines[start - first:start - first + (end - start + 1)])
@@ -68,18 +60,23 @@ def normalize_code(code):
 
 
 def fingerprint(rule_id, code):
-    """Stable ID for 'this rule on this code', independent of file path and line number."""
+    # No path or line number, so moved code keeps the same ID
     return hashlib.sha256(f"{rule_id}\n{normalize_code(code)}".encode()).hexdigest()[:32]
 
 
-BANDIT = re.compile(r"(?:^|\.)bandit\.B\d+(?:-\d+)?$")
+BANDIT = re.compile(r"(?:^|\.)bandit\.B\d+(?:[-.]B?\d+)*$")
 CWE_TITLES = {
     "CWE-20": "Missing input validation", "CWE-22": "Path traversal", "CWE-78": "OS command injection",
     "CWE-79": "Cross-site scripting", "CWE-89": "SQL built from strings", "CWE-94": "Code injection",
     "CWE-259": "Hardcoded password", "CWE-295": "Certificate checks disabled", "CWE-319": "Unencrypted connection",
     "CWE-326": "Weak encryption key", "CWE-327": "Weak cryptography", "CWE-330": "Weak random numbers",
+    "CWE-338": "Weak random numbers",
     "CWE-377": "Unsafe temporary file", "CWE-400": "Uncontrolled resource use", "CWE-502": "Unsafe deserialization",
     "CWE-605": "Listens on every interface", "CWE-611": "Unsafe XML parsing", "CWE-703": "Error silently ignored",
+    "CWE-95": "Code injection", "CWE-116": "Missing output escaping", "CWE-155": "Shell wildcard injection",
+    "CWE-322": "SSH host key not checked", "CWE-489": "Debug mode left on", "CWE-754": "Missing error check",
+    "CWE-918": "Server-side request forgery", "CWE-939": "Unsafe URL scheme", "CWE-1104": "Outdated component",
+    "CWE-1327": "Listens on every interface",
     "CWE-732": "Loose file permissions", "CWE-770": "Request without a timeout", "CWE-798": "Hardcoded credential",
 }
 IGNORED = ("bandit.B101", "bandit.B404")
@@ -98,7 +95,6 @@ def clean_rule_id(rule_id, rules_dir):
 
 
 def normalize(semgrep_json, repo_dir, max_findings=2000, rules_dir="/opt/rules"):
-    """Semgrep JSON -> (findings sorted by severity, list of scanner error messages)."""
     results = semgrep_json.get("results", [])
     seen = set()
     findings = []
@@ -112,7 +108,7 @@ def normalize(semgrep_json, repo_dir, max_findings=2000, rules_dir="/opt/rules")
         start = int(r.get("start", {}).get("line", 1))
         end = int(r.get("end", {}).get("line", start))
         key = (rule_id, rel, start)
-        if key in seen:                       # Semgrep can report the same rule twice on one line via different configs
+        if key in seen:
             continue
         seen.add(key)
         extra = r.get("extra", {}) or {}

@@ -126,13 +126,13 @@ class Explainer:
         keys = list(pending)
         for offset in range(0, len(keys), self.batch_size):
             batch = keys[offset:offset + self.batch_size]
-            entries = [{"id": key, **metadata(results[pending[key][0]])} for key in batch]
+            entries = [{"id": str(n), **metadata(results[pending[key][0]])} for n, key in enumerate(batch, 1)]
             answers = self._invoke(entries, usage)
             missing = [e for e in entries if e["id"] not in answers]
             if answers and missing:
                 answers.update(self._invoke(missing, usage))
-            for key in batch:
-                answer = answers.get(key)
+            for entry, key in zip(entries, batch):
+                answer = answers.get(entry["id"])
                 if answer:
                     try:
                         self.cache.put(key, answer)

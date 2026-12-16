@@ -1,8 +1,3 @@
-"""Fetch one commit of a GitHub repository into a temp folder, safely.
-
-The repository is untrusted. We only fetch and read files: no hooks run on fetch, no submodules,
-no LFS downloads, symlinks are checked out as plain files, and only https is allowed.
-"""
 import base64
 import os
 import shutil
@@ -10,7 +5,7 @@ import subprocess
 
 
 class RepoError(Exception):
-    """Permanent problem with the repository (not found, too big, empty). Not retried."""
+    pass
 
 
 _GIT_ENV = {
@@ -44,7 +39,7 @@ def _git(args, cwd=None, token=None, timeout=180):
     proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout).strip().splitlines()
-        # Never echo the command (it can hold the token); only git's own last error line.
+        # The command can contain a token, so only show git's last line
         raise subprocess.CalledProcessError(proc.returncode, "git " + args[0], stderr=msg[-1] if msg else "")
     return proc.stdout
 
@@ -54,7 +49,6 @@ def clone_url(owner, name):
 
 
 def resolve_head(owner, name, ref=None, token=None, timeout=60):
-    """Commit SHA of `ref` (branch) or of the default branch. Raises RepoError if the repo can't be read."""
     try:
         out = _git(["ls-remote", "--symref", clone_url(owner, name)] + ([f"refs/heads/{ref}"] if ref else ["HEAD"]),
                    token=token, timeout=timeout)
@@ -68,7 +62,7 @@ def resolve_head(owner, name, ref=None, token=None, timeout=60):
 
 
 def remove_tree(path):
-    """rmtree that also removes read-only files (git marks its object files read-only)."""
+    # Git makes its files read-only, which breaks a plain rmtree on Windows
     import stat
 
     def _fix(func, p, *_):
@@ -94,7 +88,6 @@ def _dir_size_mb(path):
 
 
 def changes_since(dest, old_sha, timeout=60):
-    """Changed and deleted paths between old_sha and the checked-out commit, or None if old_sha can't be fetched."""
     try:
         _git(["fetch", "-q", "--depth", "1", "--no-tags", "origin", old_sha], cwd=dest, timeout=timeout)
         out = _git(["diff", "--name-status", "--no-renames", "-z", old_sha, "HEAD"], cwd=dest, timeout=timeout)
@@ -116,7 +109,6 @@ def copy_files(src, dest, paths):
 
 
 def fetch_commit(owner, name, sha, dest, token=None, timeout=180, max_mb=300):
-    """Shallow-fetch exactly one commit into dest. Returns dest."""
     remove_tree(dest)
     os.makedirs(dest)
     try:

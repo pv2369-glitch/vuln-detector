@@ -45,7 +45,7 @@ class Heartbeat(threading.Thread):
 
 
 def carry_over(store, scan, workdir):
-    """Findings in files that did not change since the last scan of this branch, plus the files that did."""
+    # Keep old findings for files that did not change
     if scan.get("force"):
         return None
     previous = store.previous_scan(scan)
