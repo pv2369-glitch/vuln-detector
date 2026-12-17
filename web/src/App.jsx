@@ -20,7 +20,7 @@ function useRoute() {
 
 export default function App() {
   const scanId = useRoute()
-  const { scans, submit, load, loading, loadError } = useScans(scanId)
+  const { scans, examples, submit, load, loading, loadError } = useScans(scanId)
   const current = scanId && scans.find((s) => s.scanId === scanId)
 
   let body = <NewScan key={scanId || 'new'} onSubmit={submit} notFound={Boolean(scanId)} />
@@ -29,7 +29,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar scans={scans} activeId={current ? current.scanId : null} />
+      <Sidebar scans={scans} examples={examples} activeId={current ? current.scanId : null} />
       <main className="main">{body}</main>
     </div>
   )

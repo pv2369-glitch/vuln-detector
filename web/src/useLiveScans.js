@@ -8,6 +8,7 @@ const api = createScanApi({
 
 const KEY = 'vulnscan.recent'
 const POLL_MS = 5000
+const EXAMPLES = ['9ef79c95a3044f1fa99bbbf31ecef6b8', '5acbf7a1f3094c2da4c350a270a880b8']
 
 function stored() {
   try {
@@ -40,6 +41,7 @@ export default function useLiveScans(scanId) {
       add(await api.get(id))
       setError(null)
     } catch (e) {
+      if (e.status === 404) setScans((list) => list.filter((s) => s.scanId !== id))
       setError({ id, message: e.message })
     } finally {
       inFlight.current.delete(id)
@@ -50,6 +52,11 @@ export default function useLiveScans(scanId) {
     const recent = [...scans].sort((a, b) => b.createdAt - a.createdAt).slice(0, 30)
     localStorage.setItem(KEY, JSON.stringify(recent.map(({ findings, reused, ...s }) => s)))
   }, [scans])
+
+  useEffect(() => {
+    const known = stored().map((s) => s.scanId)
+    EXAMPLES.filter((id) => !known.includes(id)).forEach(load)
+  }, [load])
 
   const current = scans.find((s) => s.scanId === scanId)
   const needsLoad = Boolean(scanId) && (!current || (current.status === 'DONE' && !current.findings))
@@ -86,5 +93,5 @@ export default function useLiveScans(scanId) {
   }
 
   const loadError = error && error.id === scanId ? error.message : null
-  return { scans, submit, load, loading: needsLoad && !loadError, loadError }
+  return { scans, examples: EXAMPLES, submit, load, loading: needsLoad && !loadError, loadError }
 }

@@ -8,7 +8,10 @@ export function createScanApi({ baseUrl, apiKey, fetcher = fetch }) {
       redirect: 'error',
     })
     const data = await response.json()
-    if (!response.ok) throw new Error(data.error || `API request failed (${response.status})`)
+    if (!response.ok) {
+      const error = new Error(data.error || `API request failed (${response.status})`)
+      throw Object.assign(error, { status: response.status })
+    }
     return data
   }
 

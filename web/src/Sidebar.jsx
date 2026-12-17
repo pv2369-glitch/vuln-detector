@@ -12,15 +12,12 @@ function subline(s) {
   return s.status.toLowerCase()
 }
 
-export default function Sidebar({ scans, activeId }) {
-  const sorted = [...scans].sort((a, b) => b.createdAt - a.createdAt)
+function ScanList({ label, scans, activeId }) {
   return (
-    <nav className="side">
-      <a href="#/" className="brand mono">vulnscan</a>
-      <a href="#/" className={'new' + (activeId ? '' : ' on')}>+ New scan</a>
-      <p className="side-label mono">RECENT</p>
+    <>
+      <p className="side-label mono">{label}</p>
       <ul className="side-list">
-        {sorted.map((s) => (
+        {scans.map((s) => (
           <li key={s.scanId}>
             <a href={'#/scan/' + s.scanId} className={'side-item' + (s.scanId === activeId ? ' on' : '')}>
               <span className="mono side-name">
@@ -34,6 +31,20 @@ export default function Sidebar({ scans, activeId }) {
           </li>
         ))}
       </ul>
+    </>
+  )
+}
+
+export default function Sidebar({ scans, examples = [], activeId }) {
+  const sorted = [...scans].sort((a, b) => b.createdAt - a.createdAt)
+  const recent = sorted.filter((s) => !examples.includes(s.scanId))
+  const shown = sorted.filter((s) => examples.includes(s.scanId))
+  return (
+    <nav className="side">
+      <a href="#/" className="brand mono">vulnscan</a>
+      <a href="#/" className={'new' + (activeId ? '' : ' on')}>+ New scan</a>
+      {recent.length > 0 && <ScanList label="RECENT" scans={recent} activeId={activeId} />}
+      {shown.length > 0 && <ScanList label="EXAMPLES" scans={shown} activeId={activeId} />}
     </nav>
   )
 }
