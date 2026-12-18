@@ -20,32 +20,7 @@ Live dashboard: https://d12eom7mfbe2np.cloudfront.net
 | findings | `scan_id` + `finding_id` | Worker | Findings, worker |
 | explanation-cache | `cache_key` | Worker | Worker |
 
-## Development
-
-Python 3.12 and Node.js are required for local tests and frontend development.
-
-```sh
-python3 -m unittest discover tests -v
-node --test web/tests/api.test.js
-```
-
-Start the mock API:
-
-```sh
-python3 -m scripts.local_server
-```
-
-Submit a test scan from another terminal:
-
-```sh
-curl -X POST http://127.0.0.1:8765/scans \
-  -H 'Content-Type: application/json' \
-  -d '{"repo_url":"https://github.com/example/demo"}'
-```
-
-The local API uses in-memory fixtures. It does not clone repositories or call AWS.
-
-Start the frontend:
+## Running the frontend locally
 
 ```sh
 cd web
@@ -53,12 +28,16 @@ npm ci
 npm run dev
 ```
 
-The dashboard shows demo data unless VITE_API_URL is set. The API client is described in [frontend-handoff.md](docs/frontend-handoff.md).
+The dashboard shows demo data unless VITE_API_URL and VITE_API_KEY are set.
 
 ## Deployment
 
-- [Phases](docs/PHASES.md)
-- [API and worker integration](docs/integration.md)
-- [AWS deployment and experiments](docs/deployment.md)
+CloudFormation templates in `infra/`, deployed in us-east-1 in this order:
 
-Use us-east-1. Do not commit AWS credentials, API keys, or local environment files.
+1. `01-core.yaml`: DynamoDB tables, SQS queue and dead-letter queue, report bucket, ECR repository
+2. `02-frontend.yaml`: private S3 site bucket and CloudFront
+3. `04-worker.yaml`: ECS cluster, Fargate worker service and queue-depth autoscaling
+4. `05-api.json`: API Gateway and the four Lambdas, packaged by `scripts/package_api.py` and deployed with `scripts/deploy_api.sh`
+5. `06-monitoring.yaml`: CloudWatch dashboard and alarms
+
+Do not commit AWS credentials, API keys, or local environment files.

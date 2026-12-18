@@ -7,7 +7,7 @@ export AWS_PAGER=""
 prefix="${PREFIX:-vulnscan-ec}"
 if [[ ! "$prefix" =~ ^vulnscan(-[a-z0-9]+)?$ ]]; then echo "Invalid prefix"; exit 1; fi
 if [[ "$prefix" == vulnscan && "${ALLOW_SHARED:-}" != yes ]]; then
-  echo "Set ALLOW_SHARED=yes only after Pranav confirms the core stack."; exit 1
+  echo "Set ALLOW_SHARED=yes to deploy against the shared core stack."; exit 1
 fi
 : "${EXPECTED_AWS_ACCOUNT:?Set the confirmed shared AWS account ID}"
 : "${SCAN_TABLE:?Set core scans table name}"
@@ -32,7 +32,7 @@ aws cloudformation validate-template --template-body file://infra/05-api.json >/
 python3 scripts/package_api.py
 key="$prefix/api/$(python3 -c 'import hashlib; print(hashlib.sha256(open("artifacts/api.zip","rb").read()).hexdigest())').zip"
 if [[ "${DEPLOY:-}" != yes ]]; then
-  echo "Read-only preflight complete. Confirm table/index/schema and cost with team, then set DEPLOY=yes."
+  echo "Preflight checks passed. Set DEPLOY=yes to deploy."
   exit 0
 fi
 aws s3 cp artifacts/api.zip "s3://$ARTIFACT_BUCKET/$key" --only-show-errors
